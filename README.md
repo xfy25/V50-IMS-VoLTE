@@ -1,5 +1,7 @@
 # V50 IMS + VoLTE
 
+> 仓库：[`xfy25/V50-IMS-VoLTE`](https://github.com/xfy25/V50-IMS-VoLTE) · 最新版本 **v0.62** · 状态：**语音与短信均已打通**
+
 把 **LG V50 ThinQ 5G（`flashlmdd` / LM-V500N）** 原厂的 IMS/VoLTE 通话栈，移植到 **Pixel Experience 14** 这类 AOSP 系 ROM 上。
 
 > Porting the LG V50's stock IMS/VoLTE stack onto AOSP-based Android 14 ROMs (developed against Pixel Experience 14).
@@ -21,10 +23,20 @@ Root      APatch  ← 必需，见下方"要求"
 | **VoLTE 语音** | ✅ 可用 | IMS 注册成功，走 `com.lge.ims` |
 | **短信（SMS over IMS）** | ✅ 可用 | 需同时安装 `v50_soi_hal` v0.3；实测收发正常 |
 | **来电号码显示** | ✅ 已修复 | 接听后不再降级为“未知”，CallLog 落号正常 |
-| 视频通话 (VT) | ✅ 判定已放开 | `persist.dbg.vt_avail_ovr=1` |
+| 视频通话 (VT) | ⚠️ 未实测 | 判定已放开（`persist.dbg.vt_avail_ovr=1`），未做拨测 |
 | IPSec（IMS 安全通道） | ✅ 已打通 | 三方 socket 路径已统一改写 |
 | VoWiFi | ❌ 不支持 | 未做 |
 | 5G NR 上的语音 (VoNR) | ❌ 未验证 | |
+
+### 验证情况
+
+| 项 | 结论 |
+|---|---|
+| 验证设备 | LM-V500N（`flashlmdd`），原厂 A12 的 vendor + Pixel Experience 14 |
+| 语音 | 主叫 / 被叫 / 接听 / 挂断 / 号码显示，实测正常 |
+| 短信 | 收发正常（需配套 `v50_soi_hal` v0.3） |
+| 稳定性 | v0.62 起连续使用两周，未再出现开机早期的 `system_server` 自恢复重启 |
+| 未验证 | VoWiFi、VoNR、其他 A14 ROM、Magisk |
 
 ---
 
@@ -38,7 +50,7 @@ This module brings the LG V50's proprietary IMS/VoLTE stack to AOSP-based Androi
 
 **Requirements:** LG V50 (`flashlmdd`) only — enforced at install time; **APatch** (not Magisk); Pixel Experience 14 / API 34.
 
-**Status:** VoLTE voice and SMS over IMS work (SMS requires the separate `v50_soi_hal` module). No VoWiFi.
+**Status:** complete for voice and messaging. VoLTE voice, caller ID, and SMS over IMS all work on the test device (SMS requires the separate `v50_soi_hal` module). VoWiFi and VoNR are not implemented.
 
 **Safety net:** if two consecutive boots fail to reach `sys.boot_completed`, the module automatically moves the patched jar aside so the stock one comes back.
 
@@ -229,7 +241,7 @@ su -c "cat /data/local/tmp/v50ims_boot.txt"  # 每次开机的台账
 3. **只支持 APatch**。Magisk 下能装但预期不可用。
 4. **只验证了 Pixel Experience 14**。
 5. **短信依赖第二个模块**（`v50_soi_hal`）。只装 IMS 模块时语音正常、短信不可用。
-6. **开机竞态**：极少数开机 `system_server` 会在权限服务初始化时自恢复重启一次（AOSP 启动竞态，不是模块崩溃）。v0.62 已把早期 SELinux 规则改为一次 `--apply`，并让 SOI registrar 提前到 late_start，显著减少窗口内的活动；仍在多开机观察。
+6. **开机竞态（v0.62 已修复）**：早期版本极少数开机 `system_server` 会在权限服务初始化时自恢复重启一次（AOSP 启动竞态，不是模块崩溃）。v0.62 把早期 SELinux 规则改为一次 `--apply`，并让 SOI registrar 提前到 late_start，压缩了窗口内的模块活动；此后连续两周使用未再复现。
 7. `LATENT_DRIFT.txt` 是**中文**技术附录。
 
 ---
