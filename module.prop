@@ -1,6 +1,6 @@
 id=v50_ims_volte
 name=V50 IMS + VoLTE
-version=0.62
-versionCode=63
+version=0.76
+versionCode=76
 author=v50
-description=LG V50 (flashlmdd) IMS/VoLTE for Pixel Experience 14. 把 LG 原厂的 com.lge.ims 栈搬进 AOSP 系 ROM：Ims6.apk + libims.lge.so + lgdataservice + 打了 125 个兼容桩的 telephony-common.jar，配套 SELinux 规则与 IPSec 通道。v0.62：修复接听后号码被降级为“未知”；打开 SMS over IMS（需配套 v50_soi_hal v0.3）；SELinux 规则改为一次 --apply。语音/短信均走 IMS，暂不支持 VoWiFi。
+description=LG V50 (flashlmdd) IMS/VoLTE for Pixel Experience 14. 把 LG 原厂的 com.lge.ims 栈搬进 AOSP 系 ROM：Ims6.apk + libims.lge.so + lgdataservice + 打了 125 个兼容桩的 telephony-common.jar，配套 SELinux 规则与 IPSec 通道。v0.62：修复接听后号码被降级为“未知”；打开 SMS over IMS（需配套 v50_soi_hal v0.3）；SELinux 规则改为一次 --apply。语音/短信均走 IMS，暂不支持 VoWiFi。v0.70：把开机链从"定时等待"改成状态机 imsd.sh——S1 phone 可调用 → S2 日志出现 ImsServiceController added(MMTEL) → S3 starter + ipsec_controller 就绪 → S4 inotify 捕获 ipsec_user 拉 client。v0.71：S1 判据补上 "Can't find service: phone"（v0.70 在开机 15s 秒过导致三条 set 全失败）；S2 三轮重试；S3 不再等那个实测不出现的 ipsec_controller 文件；S4 恢复已验证的 logcat Controller(Read) 事件通道，imsd 常驻监督；修掉主链被 diag 的 sleep 240 卡住 4 分钟；imsd_watch.sh 补 0755。v0.72：S2 必须先等 SIM 就绪（LOADED/READY）再 set-ims-service——v0.71 在无卡时把 LG 服务绑在 subId=-1 上，LG 引擎照样注册、通话走 IMS，但框架侧没有注册状态，状态栏 VoLTE 标消失；无卡时不 set，插卡后由监督循环补跑；绑定判据加上 com.lge.ims 包名；诊断抓取不再在快照后停止，保证晚到事件可见。v0.73：S2 再加两条前置——必须等 sys.boot_completed=1 且 defaultSubId>=0 才 set（已知能工作的两次 set 都在 boot_completed 之后；v0.71 那次在之前 7 秒，重启后仍无 VoLTE 标）。v0.74：S2 在 set-ims-service 前调用 apn_fix.sh，自动把 preferred APN 的 type 去掉 ims、确保专用 ims APN 存在；不依赖 _id/sub_id，幂等，日志 /data/local/tmp/v50ims_apn.log。v0.75：修掉"注册后 9ms 被拆"的竞态——只发一条 set-ims-service（carrier MMTEL，-c -f 1；Android 12+ 里 0=EMERGENCY_MMTEL、1=MMTEL、2=RCS），不再连发 -d/RCS 三条；绑定判据改用 dumpsys activity services 的 hasBound（不再 grep 块缓冲的日志文件）；每次开机 set 上限 2 次；绑定需稳定 4s；绑定后 131 掉注册自动重启一次 phone；APN 重连、诊断快照、P-CSCF 取证全部改成等可观测状态，不再用固定 sleep。v0.76：移除诊断采集（diag.sh、全量 logcat 抓取、/sdcard 日志搬运、开机诊断报告），只保留 imsd.log、开机台账和注册事件流；开机期不再跑诊断 grep。

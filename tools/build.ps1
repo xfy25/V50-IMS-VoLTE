@@ -36,7 +36,8 @@ $Root = (Resolve-Path $Root).ProviderPath
 # .github/, tools/) stays out -- the zip must be installable, not a repo dump.
 # ---------------------------------------------------------------------------
 $Files = @(
-    'module.prop','customize.sh','post-fs-data.sh','service.sh','uninstall.sh',
+    'module.prop','customize.sh','post-fs-data.sh','service.sh','apn_fix.sh',
+    'imsd.sh','imsd_watch.sh','uninstall.sh',
     'system.prop','carrier_volte_override.xml','LATENT_DRIFT.txt'
 )
 # plus v50ims/** and system/** collected below

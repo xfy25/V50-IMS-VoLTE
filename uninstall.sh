@@ -38,8 +38,10 @@ rmdir /data/user_de/0/com.lge.ims     2>/dev/null
 
 # ---------------------------------------------------------------- 3. 临时文件与 IPSec socket
 rm -f  $TMP/v50ims*.log $TMP/v50ims*.txt $TMP/v50ims*.pid $TMP/v50ims_prev.log 2>/dev/null
+rm -f  $TMP/imsd.log $TMP/imsd_reg.txt $TMP/imsd_reg.pid $TMP/imsd.pid \
+       $TMP/imsd_s2.state $TMP/imsd_logcat.pid $TMP/imsd_inotify.pid $TMP/imsd_poll.pid 2>/dev/null
 rm -f  $TMP/ipsec_controller $TMP/ipsec_proxy $TMP/ipsec_user 2>/dev/null
-echo "  已清理 $TMP/v50ims* 与 ipsec_* socket"
+echo "  已清理 $TMP/v50ims*、imsd* 与 ipsec_* socket"
 
 # ---------------------------------------------------------------- 4. 保留的东西（有意为之）
 #   /data/user_de/0/product.lge.data.server
@@ -47,7 +49,7 @@ echo "  已清理 $TMP/v50ims* 与 ipsec_* socket"
 #       且 post-fs-data.sh 专门写了一段逻辑维护它的 SELinux 标签。
 #       卸载时删除用户数据不合适，故保留。
 #
-#   /sdcard 下的诊断日志副本
-#       由 service.sh 复制出来供你查看，属于用户可见文件，请自行决定是否删除。
+#   /sdcard 下的旧诊断日志副本
+#       v0.62–v0.75 版本复制过，v0.76 起不再生成；属于用户可见文件，请自行决定是否删除。
 
 echo "  卸载清理完成，建议重启一次让 system_ext 覆盖彻底退出"

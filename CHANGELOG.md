@@ -35,6 +35,18 @@
 | **0.60** | **61** | 主动把短信强制回落 CS/CSFB（`voice_domain_preference_*`、`sms_over_ip_networks_indication=0`） |
 | **0.61** | **62** | **首个公开发布版**：安装期设备校验、卸载清理、修 zip 权限位缺失 |
 | **0.62** | **63** | **来电号码显示修复 + SMS over IMS；配套 v50_soi_hal v0.3；SELinux 一次 `--apply`** |
+| **0.70–0.75** | 70–75 | 开机链从定时等待改为状态机；修 set/绑定时序竞态 |
+| **0.76** | 76 | 稳定性收尾：移除诊断采集，降低开机开销 |
+
+## v0.76 —— 稳定性收尾
+
+- 开机链 S1–S4 全部改为状态驱动，去掉固定 sleep。
+- set-ims-service 只发一条 carrier MMTEL（`-c -f 1`），每次开机最多 2 次。
+- 绑定状态改为读取 `dumpsys activity services` 的 `hasBound`，要求连续 4s。
+- 绑定后 131 掉注册，非通话中自动重启 phone 一次。
+- set 前修正 APN 的 `ims` type（幂等）。
+- 修掉 v0.70 的 4 分钟开机停顿。
+- 删除 `diag.sh`、全量 logcat 抓取、`/sdcard` 日志搬运和开机诊断报告。
 
 ## v0.62 —— 来电显示 / SMS over IMS
 

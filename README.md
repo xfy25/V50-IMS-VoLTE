@@ -1,6 +1,6 @@
 # V50 IMS + VoLTE
 
-> 仓库：[`xfy25/V50-IMS-VoLTE`](https://github.com/xfy25/V50-IMS-VoLTE) · 最新版本 **v0.62** · 状态：**语音与短信均已打通**
+> 仓库：[`xfy25/V50-IMS-VoLTE`](https://github.com/xfy25/V50-IMS-VoLTE) · 最新版本 **v0.76** · 状态：**语音与短信均已打通**
 
 把 **LG V50 ThinQ 5G（`flashlmdd` / LM-V500N）** 原厂的 IMS/VoLTE 通话栈，移植到 **Pixel Experience 14** 这类 AOSP 系 ROM 上。
 
@@ -43,28 +43,13 @@ A full English README: [`README.en.md`](README.en.md).
 
 ## 安装
 
-1. 从 Releases 下载**两个** zip：`v50_ims_volte_v0.62.zip` 和 `v50_soi_hal_v0.3.zip`
+1. 从 Releases 下载**两个** zip：`v50_ims_volte_v0.76.zip` 和 `v50_soi_hal_v0.3.zip`
 2. APatch App → 模块 → 从本地安装（两个都装，顺序不限）
 3. 重启
 4. 重启后**等 2～3 分钟**再判断效果（IMS 注册是异步的）
 
 > `v50_ims_volte` 是 LG IMS/VoLTE 主栈；`v50_soi_hal` 提供 SMS over IMS 所需的
 > `vendor.lge.hardware.soi@1.0::ISoi` HAL。只装前者语音正常，但短信不可用。
-
-装完可以看一眼日志确认：
-
-```sh
-su -c "cat /data/local/tmp/v50ims.log"
-```
-
-重点看四件事：
-
-| 看什么 | 期望 |
-|---|---|
-| `service list` 里的 `com.lge.ims.phone` | 出现了 |
-| `LGIMS_IPS` 有没有 `LGImsPhoneService::create` | 有 → 调用点注入成功 |
-| `LGIMS_IPPM` 的 `bindService ::` | 不是 `null` |
-| `ApnImsGlobal` 的 `vops` | 不是 `off` |
 
 ---
 
@@ -85,29 +70,7 @@ SELinux 规则和 `system/` 覆盖都是 per-boot 的，重启即消失。
 
 ## 故障排查
 
-**先看日志**
-
-```sh
-su -c "cat /data/local/tmp/v50ims.log"       # 本次开机（只留一代）
-su -c "cat /data/local/tmp/v50ims_lg.txt"    # LG 侧持续抓取
-su -c "cat /data/local/tmp/v50ims_boot.txt"  # 每次开机的台账
-```
-
-`service.sh` 会把上面这些复制一份到 `/sdcard`，方便不接 adb 时查看。
-
-**常见症状**
-
-| 症状 | 先查 |
-|---|---|
-| IMS 完全不起 | `service list` 里有没有 `com.lge.ims.phone`；`.bootfail` 是不是 ≥2（说明被安全网回退了） |
-| 开机自动回退了 | `v50ims_boot.txt` 最后几行会写明 `REVERT` 和原因 |
-| 拨号不走 IMS | `ApnImsGlobal` 的 `vops`；`getprop persist.dbg.volte_avail_ovr` 是否为 1 |
-| IPSec 拉不起来 | `v50ims_ipsec.txt`；确认 `imsipsecstarter` 是 0755 可执行的 |
-| 补丁静默失效 | 看日志里的 `MOUNTSTATE` —— 如果不是"覆盖生效"，说明 magic mount 没换上 |
-
-**重放一次完整调参/修复**（开机后手动重设）
-
-模块每次开机都会自动应用，正常不需要手动。调试时可看 `service.sh` 的 keeper 循环（每 30 秒检查一次，跑 40 轮，另有 240 轮的 60 秒循环）。
+遇到问题请在本仓库提 Issue 联系作者，附上机型、ROM 版本和复现步骤。
 
 ---
 
@@ -115,6 +78,7 @@ su -c "cat /data/local/tmp/v50ims_boot.txt"  # 每次开机的台账
 
 1. **只支持 APatch**。Magisk 下能装但预期不可用。
 2. **只验证了 Pixel Experience 14**。
+3. **热拔插功能未实现。**
 
 ---
 
@@ -126,7 +90,7 @@ su -c "cat /data/local/tmp/v50ims_boot.txt"  # 每次开机的台账
 ├── system.prop                    随模块挂载的属性
 ├── customize.sh                   安装期校验（设备/架构/版本/root 方案）+ 权限修正
 ├── post-fs-data.sh                开机早期：安全网、SELinux 规则、属性、配置注入
-├── service.sh                     boot_completed 后：IPSec 拉起与 keeper、诊断快照
+├── service.sh                     boot_completed 后：IPSec 拉起、CarrierConfig、开机打卡
 ├── uninstall.sh                   卸载清理
 ├── carrier_volte_override.xml     CarrierConfig 覆盖
 ├── LATENT_DRIFT.txt               ★ 159 个缺失方法 / 33 个类的完整清单

@@ -128,7 +128,9 @@ say " "
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 
 # 模块脚本必须可执行
-for f in post-fs-data.sh service.sh uninstall.sh; do
+#   imsd_watch.sh 尤其关键：它是由 inotifyd 直接 exec 的，没有执行位时
+#   inotifyd 起不来，只能退回轮询（v0.70 实测踩到，落地是 0644）。
+for f in post-fs-data.sh service.sh uninstall.sh imsd.sh imsd_watch.sh apn_fix.sh; do
   [ -f "$MODPATH/$f" ] && set_perm "$MODPATH/$f" 0 0 0755
 done
 
@@ -142,6 +144,15 @@ for f in imsipsecstarter imsipsecclient; do
     say " [!!] 缺少 system/system_ext/bin/$f —— 模块包不完整"
   fi
 done
+
+# ---------------------------------------------------------------- 5b. SELinux 标签
+# APatch 安装器只改权限；meta-mm 继承源标签，而解压出来的文件默认是 adb_data_file
+# -> system_server/zygote 读不到 APK/jar。安装时直接打好标签，装完重启即可。
+# 如果安装器域不允许 chcon，post-fs-data.sh 每次开机还会再兜底一次。
+chcon -R u:object_r:system_file:s0 "$MODPATH" 2>/dev/null || true
+find "$MODPATH" -type f -path '*/system_ext/lib64/*.so' \
+  -exec chcon u:object_r:system_lib_file:s0 {} + 2>/dev/null || true
+say " [OK] SELinux 标签: system_file；system_ext/lib64/*.so -> system_lib_file"
 
 # ---------------------------------------------------------------- 6. 安全网状态复位
 # .bootfail/.bootcur/.bootok 是 runtime 状态。全新安装必须清零，否则如果模块目录里

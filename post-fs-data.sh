@@ -114,23 +114,34 @@
 #     - 救急也可以直接用 APatch 安全模式（音量键）禁用全部模块。
 # ============================================================================
 MODDIR=${0%/*}
-LOG=/data/local/tmp/v50ims.log
-PREV=/data/local/tmp/v50ims_prev.log
-LG=/data/local/tmp/v50ims_lg.txt
-PIDF=/data/local/tmp/v50ims_lg.pid
+TMP=/data/local/tmp
+REG=$TMP/imsd_reg.txt
+REGPID=$TMP/imsd_reg.pid
 MP=/data/adb/ap/bin/magiskpolicy
 RP=/data/adb/ap/bin/resetprop
-TMP=/data/local/tmp
 CURJAR=$MODDIR/system/framework/telephony-common.jar
 DISJAR=$MODDIR/telephony-common.jar.disabled
 
-# ---------------------------------------------------------------- 日志清理
-rm -f "$PREV" 2>/dev/null
-[ -f "$LOG" ] && mv -f "$LOG" "$PREV" 2>/dev/null
+# ---------------------------------------------------------------- 旧版诊断文件清理
+# v0.76 起不再生成这些文件；升级时顺手清掉上一版的残留。
+if [ -f "$REGPID" ]; then
+  kill "$(cat "$REGPID" 2>/dev/null)" 2>/dev/null
+  rm -f "$REGPID" 2>/dev/null
+fi
+rm -f "$TMP"/v50ims.log "$TMP"/v50ims_prev.log "$TMP"/v50ims_lg.txt \
+      "$TMP"/v50ims_lg.pid "$TMP"/v50ims_ipsec.txt "$TMP"/v50ims_ipsec_c.txt \
+      "$TMP"/v50ims_client_launch.txt "$TMP"/v50ims_policy.txt \
+      "$TMP"/v50ims_lc*.txt "$TMP"/v50ims_cmd.txt "$TMP"/lc_*.txt 2>/dev/null
 
-rm -f "$TMP"/v50ims_lc.txt "$TMP"/v50ims_lc_prev.txt \
-      "$TMP"/v50ims_lcA.txt "$TMP"/v50ims_lcB.txt \
-      "$TMP"/v50ims_cmd.txt "$TMP"/lc_*.txt "$TMP"/v50ims_lc_last.txt 2>/dev/null
+# ---------------------------------------------------------------- SELinux 标签兜底
+# APatch 安装器只改权限；解压到 /data/adb/modules 的文件默认是 adb_data_file，
+# meta-mm 继承源标签 -> system_server/zygote 读不到 APK/jar。customize.sh 安装时
+# 已打过一次；这里每次开机再兜底一次（幂等，失败不阻塞）。
+if [ -d "$MODDIR/system" ]; then
+  chcon -R u:object_r:system_file:s0 "$MODDIR" 2>/dev/null || true
+  find "$MODDIR" -type f -path '*/system_ext/lib64/*.so' \
+    -exec chcon u:object_r:system_lib_file:s0 {} + 2>/dev/null || true
+fi
 
 # ---------------------------------------------------------------- 开机失败自动回退
 # 判据：post-fs-data 把本次 boot_id 记到 .bootcur；service.sh 只有在 sys.boot_completed=1
@@ -166,9 +177,6 @@ if [ "$CNT" -ge 2 ]; then
   fi
 fi
 
-if [ -f "$CURJAR" ]; then JARSTATE="模块内有补丁 jar"
-else JARSTATE="模块内没有补丁 jar（已回退或未安装）"; fi
-
 # 验证 magic mount 到底有没有把 /system/framework/telephony-common.jar 换成模块里这份。
 # 如果没换成，补丁是静默不工作的 —— 这种情况必须一眼看出来。
 SYSJAR=/system/framework/telephony-common.jar
@@ -182,58 +190,19 @@ else
   MOUNTSTATE="模块内无 jar；/system 下=$SSZ（原版）"
 fi
 
-# 只追加、不轮转的开机台账 —— v50ims.log 每次开机只留一代，bootloop 时最该看的那几轮
-# 会被冲掉；这份台账每行一次开机，专门用来事后复盘安全网干过什么。
+# 只追加、不轮转的开机台账 —— 每行一次开机，bootloop 时专门用来复盘安全网干过什么。
 LEDGER=/data/local/tmp/v50ims_boot.txt
 echo "$(date '+%m-%d %H:%M:%S') boot=$BID cnt=$CNT prev=$PREVID ok=$OKID | $REVERT | $MOUNTSTATE | $FAILNOTE" >> "$LEDGER" 2>/dev/null
 
-# ---------------------------------------------------------------- 放开 LG Java 日志
-# com.lge.ims.log.Log 的 d/w/i/e 是无条件写 logcat 的，dc/vc 走
-# Log.isLoggable("LGIMS", 3) —— 设 log.tag.LGIMS=D 就能把 ImsPhoneProxyManager 的
-# "bindService :: <值>" 打出来。只影响日志详细度。
-[ -x "$RP" ] && "$RP" log.tag.LGIMS D 2>&1
-LOGTAG=$([ -x "$RP" ] && "$RP" log.tag.LGIMS 2>/dev/null)
-
-{
-  echo "==================== post-fs-data $(date +%H:%M:%S) ===================="
-  echo "模块版本: $(grep '^version=' $MODDIR/module.prop 2>/dev/null | cut -d= -f2)  (versionCode=$(grep '^versionCode=' $MODDIR/module.prop 2>/dev/null | cut -d= -f2))"
-  echo "本次开机的日志起点。上一次开机的日志在 ${PREV}（只保留一代）。"
-  echo "SELinux: $(getenforce)"
-  echo "-- telephony-common.jar / 安全网 --"
-  echo "   $JARSTATE"
-  echo "   $MOUNTSTATE"
-  echo "   回退动作: $REVERT"
-  echo "-- 开机失败计数 --"
-  echo "   boot_id(本次)=$BID"
-  echo "   boot_id(上次记录)=$PREVID   boot_id(上次成功)=$OKID"
-  echo "   $FAILNOTE"
-  echo "   连续失败计数=$CNT / 阈值 2"
-  echo "-- 开机台账（只追加不轮转，最后 12 行）--"
-  tail -12 "$LEDGER" 2>/dev/null
-  echo "log.tag.LGIMS = ${LOGTAG}"
-  echo "-- PE 的 system_ext_service_contexts 里有没有 LG 的服务（预期：没有）--"
-  grep -nE "ims|lgdata|lge" /system/system_ext/etc/selinux/system_ext_service_contexts 2>&1 | head -5
-  echo "-- PE 的 plat_service_contexts 通配符 --"
-  grep -n 'default_android_service' /system/etc/selinux/plat_service_contexts 2>&1 | head -3
-  echo "-- 关键属性在 PE 里的类型 --"
-  grep -nE "^(net\.|persist\.net)" /system/etc/selinux/plat_property_contexts 2>&1 | head -8
-} >> $LOG 2>&1
-
 # 0.7 的 seapp 覆盖遗留的错误标签清理（0.8 起已移除覆盖文件，这行只为兼容旧数据）
 D=/data/user_de/0/product.lge.data.server
-{
-  if [ -e "$D" ]; then
-    cur=$(ls -Zd "$D" 2>/dev/null | awk '{print $1}')
-    echo "-- 数据目录标签: $cur"
-    case "$cur" in
-      *app_data_file*) echo "   正常，保留" ;;
-      *) rm -rf "$D" 2>>$LOG && echo "   已删除旧目录，将按 app_data_file 重建" \
-                             || echo "   !! rm 失败" ;;
-    esac
-  else
-    echo "-- 数据目录不存在（正常）"
-  fi
-} >> $LOG 2>&1
+if [ -e "$D" ]; then
+  cur=$(ls -Zd "$D" 2>/dev/null | awk '{print $1}')
+  case "$cur" in
+    *app_data_file*) ;;
+    *) rm -rf "$D" 2>/dev/null ;;
+  esac
+fi
 
 # ---------------------------------------------------------------- v0.41 VoLTE 平台判定开关
 # ims-common.jar 里 com.android.ims.ImsManager.isVolteEnabledByPlatform() 的第一条就是：
@@ -242,24 +211,17 @@ D=/data/user_de/0/product.lge.data.server
 # 默认 -1（不生效），显式设 1 才短路后面三道门（框架资源 / carrier_volte_available_bool / isGbaValid）。
 # 本机症状：video=true 而 voice=false —— 正是框架资源 0x111011f(volte)=false、0x1110120(vt)=true。
 RP=/data/adb/ap/bin/resetprop
-{
-  echo "-- v0.41 VoLTE 平台判定开关 --"
-  if [ -x "$RP" ]; then
-    echo "  resetprop 前: volte_ovr=$(getprop persist.dbg.volte_avail_ovr) vt_ovr=$(getprop persist.dbg.vt_avail_ovr)"
-    $RP persist.dbg.volte_avail_ovr 1
-    $RP persist.dbg.vt_avail_ovr 1
-    # 参考 repo 是在 post-fs-data 里用 resetprop 设这一条（不在 system.prop）；
-    # 本模块 system.prop 里也有同一条，但通道不同，这里按参考的做法再设一遍（幂等）。
-    $RP persist.product.lge.ims.volte_open 1
-    echo "  resetprop 后: volte_ovr=$(getprop persist.dbg.volte_avail_ovr) vt_ovr=$(getprop persist.dbg.vt_avail_ovr) volte_open=$(getprop persist.product.lge.ims.volte_open)"
-  else
-    echo "  !! $RP 不存在，改用 setprop"
-    setprop persist.dbg.volte_avail_ovr 1
-    setprop persist.dbg.vt_avail_ovr 1
-    setprop persist.product.lge.ims.volte_open 1
-    echo "  setprop 后: volte_ovr=$(getprop persist.dbg.volte_avail_ovr) vt_ovr=$(getprop persist.dbg.vt_avail_ovr)"
-  fi
-} >> $LOG 2>&1
+if [ -x "$RP" ]; then
+  $RP persist.dbg.volte_avail_ovr 1
+  $RP persist.dbg.vt_avail_ovr 1
+  # 参考 repo 是在 post-fs-data 里用 resetprop 设这一条（不在 system.prop）；
+  # 本模块 system.prop 里也有同一条，但通道不同，这里按参考的做法再设一遍（幂等）。
+  $RP persist.product.lge.ims.volte_open 1
+else
+  setprop persist.dbg.volte_avail_ovr 1
+  setprop persist.dbg.vt_avail_ovr 1
+  setprop persist.product.lge.ims.volte_open 1
+fi
 
 # ---------------------------------------------------------------- v0.51 IMS 运营商目标
 # ImsProperties 读这三个属性决定 target operator/country/region。
@@ -269,27 +231,21 @@ RP=/data/adb/ap/bin/resetprop
 # 用户确认 OPEN/CN 是其本人在 stock 上配置过、且 stock 下 VoLTE 可用的参数。
 # system.prop 通道之外再 resetprop 一遍：ro.* 是只读属性，靠 resetprop 强写才生效。
 RP2=/data/adb/ap/bin/resetprop
-{
-  echo "-- v0.51 IMS target operator/country/region --"
-  if [ -x "$RP2" ]; then
-    for kv in ro.vendor.lge.build.target_operator=OPEN \
-              ro.vendor.lge.build.target_country=CN \
-              ro.vendor.lge.build.target_region=CN; do
-      k=${kv%%=*}; v=${kv#*=}
-      $RP2 "$k" "$v"
-      echo "  set $k=$v -> 读回: $(getprop $k)"
-    done
-  else
-    echo "  !! resetprop 不存在，改用 setprop（ro.* 可能失败）"
-    for kv in ro.vendor.lge.build.target_operator=OPEN \
-              ro.vendor.lge.build.target_country=CN \
-              ro.vendor.lge.build.target_region=CN; do
-      k=${kv%%=*}; v=${kv#*=}
-      setprop "$k" "$v" 2>/dev/null
-      echo "  set $k=$v -> 读回: $(getprop $k)"
-    done
-  fi
-} >> $LOG 2>&1
+if [ -x "$RP2" ]; then
+  for kv in ro.vendor.lge.build.target_operator=OPEN \
+            ro.vendor.lge.build.target_country=CN \
+            ro.vendor.lge.build.target_region=CN; do
+    k=${kv%%=*}; v=${kv#*=}
+    $RP2 "$k" "$v"
+  done
+else
+  for kv in ro.vendor.lge.build.target_operator=OPEN \
+            ro.vendor.lge.build.target_country=CN \
+            ro.vendor.lge.build.target_region=CN; do
+    k=${kv%%=*}; v=${kv#*=}
+    setprop "$k" "$v" 2>/dev/null
+  done
+fi
 
 # ---------------------------------------------------------------- v0.54 IPSec socket 路径
 # 三方硬编码的 socket 路径已在本版一起等长改为 /data/local/tmp/...：
@@ -300,25 +256,14 @@ RP2=/data/adb/ap/bin/resetprop
 # 原因：/ 是只读 ext4、/tmp 不存在，且原厂与 PE 的 rc 里没有任何一条创建 /tmp/ims/socket，
 # 两个二进制自身也没有 mkdir —— 所以那个目录在本机永远不存在。
 # （v0.53 只改了前两个、漏了 libims.lge.so，已作废。）
-{
-  echo "-- v0.54 IPSec socket 路径 --"
-  echo "  /tmp: $(ls -ld /tmp 2>&1 | head -1)"
-  echo "  /data/local/tmp: $(ls -ld /data/local/tmp 2>&1 | head -1)"
-  rm -f /data/local/tmp/ipsec_controller /data/local/tmp/ipsec_proxy /data/local/tmp/ipsec_user 2>/dev/null
-  echo "  三方二进制里的路径:"
-  for f in /system/system_ext/bin/imsipsecstarter /system/system_ext/bin/imsipsecclient            /system/system_ext/lib64/libims.lge.so; do
-    printf '    %-40s %s\n' "$(basename $f)" \
-      "$(strings -a $f 2>/dev/null | grep -a 'ipsec_controller\|ipsec_proxy\|ipsec_user' | tr '\n' ' ')"
-  done
-} >> $LOG 2>&1
+rm -f /data/local/tmp/ipsec_controller /data/local/tmp/ipsec_proxy /data/local/tmp/ipsec_user 2>/dev/null
 
 # ---------------------------------------------------------------- SELinux 规则
 if [ -x "$MP" ]; then
-  echo "-- SELinux 规则 --" >> $LOG
   # v0.62: 一次 --apply（实测 64 条逐条 1695 ms -> 一次 113 ms）。
   # 同时删掉 live policy 里不存在的类型的规则：APatch magiskpolicy 对未知类型
   # 静默丢弃（rc=0 但规则不生效），留着只会制造假阳性。
-  POL=$TMP/v50ims_policy.txt
+  POL=$TMP/imsd_policy.tmp
   : > "$POL"
   for r in \
     "allow radio vendor_lge_misc_prop file { read open getattr map }" \
@@ -376,76 +321,35 @@ if [ -x "$MP" ]; then
     ; do
     echo "$r" >> "$POL"
   done
-  T0=$(date +%s%N)
-  "$MP" --live --apply "$POL"
-  RC=$?
-  T1=$(date +%s%N)
-  if [ "$RC" -eq 0 ]; then
-    echo "  policy: one-shot rc=0 elapsed_ms=$(( (T1 - T0) / 1000000 )) lines=$(wc -l < "$POL")" >> $LOG
-  else
-    echo "  policy: one-shot rc=$RC, falling back to per-line" >> $LOG
-    OK=0; BAD=0
+  "$MP" --live --apply "$POL" || {
     while IFS= read -r r; do
       [ -z "$r" ] && continue
-      out=$($MP --live "$r" 2>&1); rc=$?
-      if [ "$rc" -eq 0 ]; then OK=$((OK + 1)); else BAD=$((BAD + 1)); fi
-      echo "  [$rc] $r ${out}" >> $LOG
+      $MP --live "$r" >/dev/null 2>&1
     done < "$POL"
-    echo "  policy: per-line ok=$OK rejected=$BAD" >> $LOG
-  fi
-else
-  echo "  magiskpolicy 不存在" >> $LOG
+  }
+  rm -f "$POL" 2>/dev/null
 fi
 
 # ---------------------------------------------------------------- v0.36 LG IPSec starter
 BB=/data/adb/ap/bin/busybox
 IS=/system/system_ext/bin/imsipsecstarter
-ISLOG=/data/local/tmp/v50ims_ipsec.txt
-{
-  echo "-- v0.36 LG IPSec starter (post-fs-data) --"
-  echo "  id     : $(id 2>&1)"
-  echo "  本 ns  : $(readlink /proc/self/ns/mnt 2>&1)"
-  echo "  init ns: $(readlink /proc/1/ns/mnt 2>&1)"
-  for d in /tmp /tmp/ims /tmp/ims/socket; do
-    echo "  $d = $(ls -ld "$d" 2>&1)"
-  done
-  echo "  二进制 : $(ls -l "$IS" 2>&1)"
-  # v0.54: / 只读、/tmp 不存在，此行必然失败；socket 路径已在三方二进制/库里等长改到 /data/local/tmp
-  echo "  mkdir 后 /tmp/ims/socket = $(ls -ld /tmp/ims/socket 2>&1)"
-  if [ -x "$IS" ]; then
-    : > "$ISLOG" 2>/dev/null
-    if [ -x "$BB" ]; then $BB setsid "$IS" >>"$ISLOG" 2>&1 & else "$IS" >>"$ISLOG" 2>&1 & fi
-    sleep 2
-    echo "  进程   : $(ps -A 2>/dev/null | grep '[i]msipsec' | head -3)"
-    echo "  socket : $(ls -l /tmp/ims/socket/ 2>&1 | head -5)"
-    echo "  --- starter 自己的输出 ---"
-    head -20 "$ISLOG" 2>/dev/null | sed 's/^/    | /'
-  fi
-  IC=/system/system_ext/bin/imsipsecclient
-  ICLOG=/data/local/tmp/v50ims_ipsec_c.txt
-  echo "  client 二进制: $(ls -l "$IC" 2>&1)"
-  if [ -x "$IC" ] && ! ps -A 2>/dev/null | grep -q '[i]msipsecclient'; then
-    : > "$ICLOG" 2>/dev/null
-    if [ -x "$BB" ]; then $BB setsid "$IC" >>"$ICLOG" 2>&1 & else "$IC" >>"$ICLOG" 2>&1 & fi
-    sleep 2
-    echo "  client 进程  : $(ps -A 2>/dev/null | grep '[i]msipsecclient' | head -2)"
-    echo "  client stdout: $(head -10 "$ICLOG" 2>/dev/null | tr '\n' '|')"
-  fi
-} >> $LOG 2>&1
-
-# ---------------------------------------------------------------- 持续抓取
-FILTER='LGIMS|IMS\.|ImsWms|ImsResolver|ImsService|ImsFeature|ImsManager|ImsRegistration|ImsPhone|ImsProvisioning|ImsState|ImsConfig|FeatureConnector|FeatureConnection|TelephonyShellCommand|LgeRIL|LGRADIOFALCON|LgeRadio|RadioIndication|Telecom|telecom|ImsCall|GsmCdmaCallTracker|GsmCdmaPhone|CallsManager|InCallController|Telephony |RILJ|Dialer|InCallService|LGDataRuntimeFeature|LgData|LGData|Iwlan|Epdg|Mapcon|WifiQuality|IMSIPSEC|ipsec_api|avc:.*denied|FATAL EXCEPTION|AndroidRuntime|AbstractMethodError|NoSuchMethodError|NoClassDefFoundError|IncompatibleClassChange|service_manager_slow|GII-IMPL|Phone   : (getImsRegistrationTechnology|isImsCapabilityAvailable|isImsRegistered)|SST     : .*setImsRegistrationState'
-
-if [ -f "$PIDF" ]; then
-  kill "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null
-  rm -f "$PIDF" 2>/dev/null
+IC=/system/system_ext/bin/imsipsecclient
+if [ -x "$IS" ] && ! ps -A 2>/dev/null | grep -q '[i]msipsecstarter'; then
+  if [ -x "$BB" ]; then $BB setsid "$IS" >/dev/null 2>&1 & else "$IS" >/dev/null 2>&1 & fi
 fi
-rm -f "$LG" 2>/dev/null
-logcat -b all -v threadtime < /dev/null 2>/dev/null | grep -E "$FILTER" > "$LG" 2>&1 &
-echo $! > "$PIDF" 2>/dev/null
-{
-  echo "-- 持续抓取已启动 (pid=$(cat "$PIDF" 2>/dev/null), 文件 $LG)"
-} >> $LOG 2>&1
+if [ -x "$IC" ] && ! ps -A 2>/dev/null | grep -q '[i]msipsecclient'; then
+  if [ -x "$BB" ]; then $BB setsid "$IC" >/dev/null 2>&1 & else "$IC" >/dev/null 2>&1 & fi
+fi
+
+# ---------------------------------------------------------------- 注册事件（S5 自愈用）
+if [ -f "$REGPID" ]; then
+  kill "$(cat "$REGPID" 2>/dev/null)" 2>/dev/null
+  rm -f "$REGPID" 2>/dev/null
+fi
+rm -f "$REG" 2>/dev/null
+logcat -b all -v threadtime < /dev/null 2>/dev/null | \
+  awk '$0 ~ /handleImsRegistered|handleImsUnregistered/ { print; fflush() }' >> "$REG" 2>/dev/null &
+echo $! > "$REGPID" 2>/dev/null
 
 # ---------------------------------------------------------------- v0.55 音频修复
 # PE 的 SELinux 策略只给了 hal_vss_ims_default 对【自己】的 qipcrtr_socket
@@ -505,8 +409,30 @@ if [ -f "$V50CFG" ]; then
   chown radio:radio "$V50EXT/configuration.OPEN.CN.xml" 2>/dev/null
   chmod 0660 "$V50EXT/configuration.OPEN.CN.xml" 2>/dev/null
   chcon u:object_r:radio_data_file:s0 "$V50EXT/configuration.OPEN.CN.xml" 2>/dev/null
-  { echo "-- v0.57 运营商配置已放置(cota+ext)"
-    ls -laZ "$V50COTA/configuration.OPEN.CN.xml" "$V50EXT/configuration.OPEN.CN.xml"; } >> $LOG 2>&1
-else
-  echo "-- v0.57 !! 找不到 $V50CFG" >> $LOG 2>&1
 fi
+
+# ---------------------------------------------------------------- v0.64 文件名兜底
+# 实测（2026-12-01，一台非 PE14 的移植 ROM）：
+#   ConfigXML(Asset) :: Configuration/configuration.xml
+#   ConfigXML(configuration.xml) :: modifiedTime(asset|cota|ext)=[35|-1|-1]
+# setXmlResource() 没解析出 OPEN/CN，直接回退到顶层通用档；而 existInExternal()
+# 拼的是 ext_folder + "/" + filename —— 于是它找的是 .../xml/configuration.xml，
+# 只放 configuration.OPEN.CN.xml 的话 cota|ext 都是 -1，v0.57 的修复等于没生效。
+# 后果：nUETIMER_QOS_WAIT 回默认 2s，普通号码呼出失败（只有 10086 能通）。
+#
+# 对策：同一份文件按 configuration.xml 再放一份。里面 config_xml_modified_time=105
+# 高于 asset 的 35，外部副本胜出。两个文件名都放，loader 走哪条路都能命中。
+if [ -f "$V50CFG" ]; then
+  for _d in "$V50COTA" "$V50EXT"; do
+    [ -d "$_d" ] || continue
+    cp -f "$V50CFG" "$_d/configuration.xml" 2>/dev/null || continue
+    if [ "$_d" = "$V50EXT" ]; then
+      chown radio:radio "$_d/configuration.xml" 2>/dev/null
+      chmod 0660 "$_d/configuration.xml" 2>/dev/null
+    else
+      chmod 0644 "$_d/configuration.xml" 2>/dev/null
+    fi
+    chcon u:object_r:radio_data_file:s0 "$_d/configuration.xml" 2>/dev/null
+  done
+fi
+

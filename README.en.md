@@ -1,6 +1,6 @@
 # V50 IMS + VoLTE
 
-> Repo: [`xfy25/V50-IMS-VoLTE`](https://github.com/xfy25/V50-IMS-VoLTE) · Latest release **v0.62** · VoLTE voice and SMS both working
+> Repo: [`xfy25/V50-IMS-VoLTE`](https://github.com/xfy25/V50-IMS-VoLTE) · Latest release **v0.76** · VoLTE voice and SMS both working
 >
 > **English** | [中文](README.md)
 
@@ -37,7 +37,7 @@ Root          APatch  ← required, see Requirements
 
 ## Installation
 
-1. Download **both** zips from Releases: `v50_ims_volte_v0.62.zip` and `v50_soi_hal_v0.3.zip`
+1. Download **both** zips from Releases: `v50_ims_volte_v0.76.zip` and `v50_soi_hal_v0.3.zip`
 2. APatch app → Modules → Install from local storage (both; order does not matter)
 3. Reboot
 4. After boot, **wait 2–3 minutes** before judging the result (IMS registration is asynchronous)
@@ -45,21 +45,6 @@ Root          APatch  ← required, see Requirements
 > `v50_ims_volte` is the LG IMS/VoLTE stack proper; `v50_soi_hal` provides the
 > `vendor.lge.hardware.soi@1.0::ISoi` HAL that SMS over IMS needs. With only the former,
 > voice works but SMS does not.
-
-Then check the log:
-
-```sh
-su -c "cat /data/local/tmp/v50ims.log"
-```
-
-Four things to look for:
-
-| What | Expected |
-|---|---|
-| `com.lge.ims.phone` in `service list` | present |
-| `LGImsPhoneService::create` in `LGIMS_IPS` | present → call-site injection worked |
-| `bindService ::` in `LGIMS_IPPM` | not `null` |
-| `vops` of `ApnImsGlobal` | not `off` |
 
 ---
 
@@ -79,27 +64,7 @@ The technical write-up (the missing call site, API drift, SELinux rules, IPSec s
 
 ## Troubleshooting
 
-**Start with the logs**
-
-```sh
-su -c "cat /data/local/tmp/v50ims.log"       # this boot only (one generation kept)
-su -c "cat /data/local/tmp/v50ims_lg.txt"    # continuous LG-side capture
-su -c "cat /data/local/tmp/v50ims_boot.txt"  # per-boot ledger
-```
-
-`service.sh` copies these to `/sdcard` as well, so you can read them without adb.
-
-**Common symptoms**
-
-| Symptom | Check first |
-|---|---|
-| IMS does not start at all | Is `com.lge.ims.phone` in `service list`? Is `.bootfail` ≥ 2 (safety net reverted)? |
-| Reverted automatically at boot | The last lines of `v50ims_boot.txt` state `REVERT` and the reason |
-| Calls do not go over IMS | `vops` of `ApnImsGlobal`; is `getprop persist.dbg.volte_avail_ovr` 1 |
-| IPSec channel does not come up | `v50ims_ipsec.txt`; is `imsipsecstarter` executable (0755)? |
-| Patched jar silently not applied | `MOUNTSTATE` in the log — if it is not "overlay active", magic mount did not swap the file |
-
-**Re-applying settings by hand** is normally unnecessary: the module applies everything on every boot. For debugging, see the keeper loop in `service.sh` (every 30 s, 40 rounds, plus a 60 s loop for 240 rounds).
+If you run into a problem, open an issue in this repository with your device model, ROM version, and steps to reproduce.
 
 ---
 
@@ -107,6 +72,7 @@ su -c "cat /data/local/tmp/v50ims_boot.txt"  # per-boot ledger
 
 1. **APatch only.** It installs under Magisk but is not expected to work.
 2. **Only verified on Pixel Experience 14.**
+3. **SIM hot-swap is not implemented.**
 
 ---
 
@@ -118,7 +84,7 @@ su -c "cat /data/local/tmp/v50ims_boot.txt"  # per-boot ledger
 ├── system.prop                    properties mounted with the module
 ├── customize.sh                   install-time checks (device/arch/version/root) + permission fixes
 ├── post-fs-data.sh                early boot: safety net, SELinux rules, props, config injection
-├── service.sh                     after boot_completed: IPSec startup + keeper, diagnostics
+├── service.sh                     after boot_completed: IPSec startup, CarrierConfig, boot ledger
 ├── uninstall.sh                   cleanup on uninstall
 ├── carrier_volte_override.xml     CarrierConfig override
 ├── LATENT_DRIFT.txt               ★ full list of 159 missing methods / 33 classes
